@@ -88,7 +88,9 @@ export default function WhatsAppPage() {
 
   const copy = (value?: string) => { if (value) navigator.clipboard?.writeText(value); };
   const limitText = (limit?: string) => ({ TIER_250:"250", TIER_1K:"1,000", TIER_2K:"2,000", TIER_10K:"10,000", TIER_25K:"25,000", TIER_50K:"50,000", TIER_100K:"100,000", TIER_UNLIMITED:"Unlimited" } as any)[limit || ""] || "-";
-  const balance = Number(billing?.billing?.balance ?? billing?.billing?.creditAvailable ?? 0);
+  const balanceValue = billing?.billing?.balance ?? billing?.billing?.creditAvailable;
+  const hasBalance = billing?.available && balanceValue != null && Number.isFinite(Number(balanceValue));
+  const balance = hasBalance ? Number(balanceValue) : null;
   const marketingEstimate = billing?.billing?.estimatedMarketingMessages;
   const utilityEstimate = billing?.billing?.estimatedUtilityMessages;
   const quality = String(connection?.qualityRating || "").toUpperCase();
@@ -112,8 +114,37 @@ export default function WhatsAppPage() {
 
     <div className="grid grid-cols-[1.08fr_0.92fr] gap-4">
       <section className="glass rounded-2xl p-4 shadow-[var(--shadow-card)]">
-        <div className="flex items-center justify-between mb-3"><div className="flex items-center gap-2.5"><div className="size-8 rounded-lg bg-blue-50 grid place-items-center"><CreditCard className="size-3.5 text-blue-600"/></div><div><h2 className="text-sm font-semibold">Meta WhatsApp Billing</h2><p className="text-[10px] text-slate-400">Separate from your Dispezo subscription</p></div></div><span className="text-[9px] text-slate-400">{billing?.lastSyncedAt ? `Synced ${new Date(billing.lastSyncedAt).toLocaleString("en-IN")}` : ""}</span></div>
-        {billingLoading ? <Skeleton className="h-16 w-full"/> : billing?.available ? <div className="grid grid-cols-4 gap-2"><div className="rounded-lg bg-slate-50 px-3 py-2.5"><div className="text-[10px] text-slate-500">Balance</div><div className="mt-0.5 text-base font-bold">{new Intl.NumberFormat("en-IN",{style:"currency",currency:billing.billing.currency||"INR",maximumFractionDigits:2}).format(balance)}</div></div><div className="rounded-lg bg-slate-50 px-3 py-2.5"><div className="text-[10px] text-slate-500">Credit Line</div><div className="mt-1 flex items-center gap-1 text-xs font-semibold text-emerald-600"><CheckCircle2 className="size-3.5"/>Active</div></div><div className="rounded-lg border border-slate-100 px-3 py-2.5"><div className="text-[10px] text-slate-500">Marketing</div><div className="text-base font-bold mt-0.5">~ {marketingEstimate ?? "-"}</div></div><div className="rounded-lg border border-slate-100 px-3 py-2.5"><div className="text-[10px] text-slate-500">Utility</div><div className="text-base font-bold mt-0.5">~ {utilityEstimate ?? "-"}</div></div></div> : <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 flex gap-2.5"><AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5"/><div><div className="text-xs font-semibold text-amber-800">Meta billing balance unavailable</div><div className="text-[10px] text-amber-700 mt-0.5">{billing?.message || "The current Meta token does not expose billing/credit-line data."}</div></div></div>}
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="size-8 rounded-lg bg-blue-50 grid place-items-center"><CreditCard className="size-3.5 text-blue-600"/></div>
+            <div><h2 className="text-sm font-semibold">Meta WhatsApp Billing</h2><p className="text-[10px] text-slate-400">Separate from your Dispezo subscription</p></div>
+          </div>
+          <span className="text-[9px] text-slate-400">{billing?.lastSyncedAt ? `Synced ${new Date(billing.lastSyncedAt).toLocaleString("en-IN")}` : ""}</span>
+        </div>
+        {billingLoading ? <Skeleton className="h-16 w-full"/> : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg bg-slate-50 px-3 py-2.5">
+                <div className="text-[10px] text-slate-500">Available balance</div>
+                <div className="mt-0.5 text-base font-bold">{hasBalance && balance !== null ? new Intl.NumberFormat("en-IN",{style:"currency",currency:billing?.billing?.currency || "INR",maximumFractionDigits:2}).format(balance) : "Unavailable"}</div>
+              </div>
+              <div className="rounded-lg bg-slate-50 px-3 py-2.5">
+                <div className="text-[10px] text-slate-500">Payment method</div>
+                <div className="mt-1 text-xs font-semibold text-slate-600">Not verified</div>
+              </div>
+            </div>
+            {billing?.available && <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg border border-slate-100 px-3 py-2.5"><div className="text-[10px] text-slate-500">Marketing</div><div className="text-base font-bold mt-0.5">~ {marketingEstimate ?? "-"}</div></div>
+              <div className="rounded-lg border border-slate-100 px-3 py-2.5"><div className="text-[10px] text-slate-500">Utility</div><div className="text-base font-bold mt-0.5">~ {utilityEstimate ?? "-"}</div></div>
+            </div>}
+            {!billing?.available && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 flex gap-2.5">
+              <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5"/>
+              <div><div className="text-xs font-semibold text-amber-800">Meta billing balance unavailable</div><div className="text-[10px] text-amber-700 mt-0.5">The balance could not be retrieved. This does not mean your Meta balance is zero. Manage payment details directly in Meta Business Manager.</div></div>
+            </div>}
+            <a href="https://business.facebook.com/latest/billing_hub/accounts" target="_blank" rel="noopener noreferrer" className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-500 px-3 text-xs font-semibold text-white hover:opacity-90">Manage Meta Billing ↗</a>
+            <p className="text-[10px] text-slate-400">Meta messaging charges are billed directly by Meta, separately from your Dispezo plan. Payment status cannot currently be verified in Dispezo.</p>
+          </div>
+        )}
       </section>
 
       <section className="glass rounded-2xl p-4 shadow-[var(--shadow-card)]"><div className="flex items-center justify-between mb-3"><div className="flex items-center gap-2.5"><div className="size-8 rounded-lg bg-violet-50 grid place-items-center"><BarChart3 className="size-3.5 text-violet-600"/></div><div><h2 className="text-sm font-semibold">Message Usage <span className="font-normal text-slate-400">(This Month)</span></h2></div></div><div className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-medium"><CalendarDays className="size-3"/>Current month</div></div><div className="flex items-center gap-4"><div className="shrink-0"><div className="text-[10px] text-slate-500">Total Messages Sent</div><div className="text-2xl font-bold mt-0.5">{billing?.planUsage?.monthlyMessages?.toLocaleString?.("en-IN") ?? "-"} <span className="text-xs font-normal text-slate-400">/ {billing?.planUsage?.limit?.toLocaleString?.("en-IN") ?? "-"}</span></div></div><div className="flex-1 min-w-0"><div className="h-2 rounded-full bg-slate-200 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-violet-500" style={{width:`${Math.min(100, Number(billing?.planUsage?.percentage || 0))}%`}}/></div><div className="mt-1.5 text-[10px] text-emerald-600 font-semibold">{billing?.planUsage?.remaining?.toLocaleString?.("en-IN") ?? "-"} remaining</div></div></div></section>
