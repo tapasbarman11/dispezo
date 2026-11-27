@@ -25,6 +25,21 @@ export default function WhatsAppPage() {
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [billing, setBilling] = useState<any>(null);
   const [billingLoading, setBillingLoading] = useState(true);
+  const [diagnostics, setDiagnostics] = useState<string | null>(null);
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
+  const runDiagnostics = async () => {
+    setDiagnosticsLoading(true);
+    setDiagnostics(null);
+    try {
+      const res = await fetch("/api/whatsapp/billing/diagnostics", { method: "POST", cache: "no-store" });
+      const result = await res.json();
+      setDiagnostics(JSON.stringify(result, null, 2));
+    } catch {
+      setDiagnostics("Unable to run billing diagnostics.");
+    } finally {
+      setDiagnosticsLoading(false);
+    }
+  };
   const [activity, setActivity] = useState<Activity[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
   const [recipient, setRecipient] = useState("");
@@ -150,6 +165,13 @@ export default function WhatsAppPage() {
               <div><div className="text-xs font-semibold text-amber-800">Meta billing balance unavailable</div><div className="text-[10px] text-amber-700 mt-0.5">The balance could not be retrieved. This does not mean your Meta balance is zero. Manage payment details directly in Meta Business Manager.</div></div>
             </div>}
             <a href={billingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-500 px-3 text-xs font-semibold text-white hover:opacity-90">Manage Meta Billing ↗</a>
+            {available && <div className="space-y-2">
+              <button type="button" onClick={runDiagnostics} disabled={diagnosticsLoading} className="text-xs font-semibold text-slate-600 hover:text-violet-600 disabled:opacity-50">{diagnosticsLoading ? "Checking Meta APIs..." : "Run Billing Diagnostics"}</button>
+              {diagnostics && <div className="rounded-lg border border-slate-200 p-2 space-y-2">
+                <button type="button" onClick={() => copy(diagnostics)} className="inline-flex items-center gap-1 text-xs font-semibold text-violet-600"><Copy className="size-3"/>Copy diagnostic results</button>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px] text-slate-600">{diagnostics}</pre>
+              </div>}
+            </div>}
             <p className="text-[10px] text-slate-400">Meta messaging charges are billed directly by Meta, separately from your Dispezo plan. Payment status cannot currently be verified in Dispezo.</p>
           </div>
         )}
