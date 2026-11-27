@@ -95,6 +95,14 @@ export default function WhatsAppPage() {
   const utilityEstimate = billing?.billing?.estimatedUtilityMessages;
   const quality = String(connection?.qualityRating || "").toUpperCase();
   const available = !!connection?.connected;
+  const billingUrl = useMemo(() => {
+    const url = new URL("https://business.facebook.com/latest/billing_hub/accounts/");
+    const wabaId = String(connection?.wabaId ?? "");
+    const businessId = String(connection?.businessId ?? "");
+    if (/^\d+$/.test(wabaId)) url.searchParams.set("asset_id", wabaId);
+    if (/^\d+$/.test(businessId)) url.searchParams.set("business_id", businessId);
+    return url.toString();
+  }, [connection?.wabaId, connection?.businessId]);
 
   return <div className="space-y-4">
     <PageHeader eyebrow="Integration" title="WhatsApp Cloud API" description="Manage your WhatsApp Business connection and send test messages." />
@@ -141,7 +149,7 @@ export default function WhatsAppPage() {
               <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5"/>
               <div><div className="text-xs font-semibold text-amber-800">Meta billing balance unavailable</div><div className="text-[10px] text-amber-700 mt-0.5">The balance could not be retrieved. This does not mean your Meta balance is zero. Manage payment details directly in Meta Business Manager.</div></div>
             </div>}
-            <a href="https://business.facebook.com/latest/billing_hub/accounts" target="_blank" rel="noopener noreferrer" className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-500 px-3 text-xs font-semibold text-white hover:opacity-90">Manage Meta Billing ↗</a>
+            <a href={billingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-500 px-3 text-xs font-semibold text-white hover:opacity-90">Manage Meta Billing ↗</a>
             <p className="text-[10px] text-slate-400">Meta messaging charges are billed directly by Meta, separately from your Dispezo plan. Payment status cannot currently be verified in Dispezo.</p>
           </div>
         )}
