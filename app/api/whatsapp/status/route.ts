@@ -27,6 +27,7 @@ export async function GET() {
         connectedAt: account.connected_at,
         lastSyncedAt: account.last_synced_at,
         wabaId: account.waba_id,
+        businessId: account.business_manager_id || account.business_id || null,
         phoneNumberId: account.phone_number_id,
       },
     });
