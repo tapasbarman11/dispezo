@@ -18,6 +18,10 @@ export async function POST() {
     if (!account || !/^\d+$/.test(account.waba_id)) return NextResponse.json({ success: false, message: "No valid WhatsApp connection." }, { status: 400, headers });
     const token = decrypt(account.access_token);
     const waba = account.waba_id;
+    const business = String(account.business_manager_id || account.business_id || "");
+    const end = Math.floor(Date.now() / 1000);
+    const start = end - 30 * 86400;
+    const pricingQuery = new URLSearchParams({ start: String(start), end: String(end), granularity: "DAILY", metric_types: JSON.stringify(["COST", "VOLUME"]), dimensions: JSON.stringify(["PRICING_CATEGORY", "PRICING_TYPE", "COUNTRY"]) });
     const probes = [
       ["account", "?fields=id,currency"],
       ["primaryFunding", "?fields=primary_funding_id"],
@@ -25,10 +29,14 @@ export async function POST() {
       ["paymentConfigurations", "/payment_configurations"],
       ["prepaidBalanceField", "?fields=prepaid_balance"],
       ["availableFundsField", "?fields=available_funds"],
+      ["pricingAnalytics", "/pricing_analytics?" + pricingQuery.toString()],
+      ["activities", "/activities?limit=25"],
+      ["subscribedApps", "/subscribed_apps"],
+      ...(/^\d+$/.test(business) ? [["businessInvoices", "/business_invoices?limit=10", business]] : []),
     ];
-    const results = await Promise.all(probes.map(async ([name, suffix]) => {
+    const results = await Promise.all(probes.map(async ([name, suffix, asset = waba]) => {
       try {
-        const response = await fetch("https://graph.facebook.com/v23.0/" + waba + suffix, {
+        const response = await fetch("https://graph.facebook.com/v23.0/" + asset + suffix, {
           headers: { Authorization: "Bearer " + token },
           cache: "no-store",
           redirect: "error",
@@ -36,7 +44,30 @@ export async function POST() {
         });
         const data = await response.json();
         if (!response.ok || data?.error) return { name, ok: false, httpStatus: response.status, errorCode: Number(data?.error?.code) || null, errorSubcode: Number(data?.error?.error_subcode) || null };
-        return { name, ok: true, httpStatus: response.status, fields: safeFields(data), records: Array.isArray(data?.data) ? data.data.slice(0, 5).map(safeFields) : undefined };
+        const rows = Array.isArray(data?.data) ? data.data : [];
+        const points = rows.flatMap((row: any) => Array.isArray(row?.data_points) ? row.data_points : []);
+        const safeEnum = (v: unknown) => typeof v === "string" && /^[A-Za-z0-9_]{1,80}$/.test(v) ? v : undefined;
+        return { name, ok: true, httpStatus: response.status, fields: safeFields(data),
+          returnedKeys: Object.keys(data).filter(k => k !== "paging"),
+          recordCount: rows.length,
+          hasMore: Boolean(data?.paging?.next),
+          records: rows.slice(0, 25).map((row: any) => ({
+            ...safeFields(row),
+            keys: Object.keys(row || {}),
+            event_type: safeEnum(row?.event_type),
+            activity_type: safeEnum(row?.activity_type),
+            event: safeEnum(row?.event),
+            action: safeEnum(row?.action),
+            amount: typeof row?.amount === "number" ? row.amount : undefined,
+            total_amount: typeof row?.total_amount === "number" ? row.total_amount : undefined,
+          })),
+          pricing: name === "pricingAnalytics" ? {
+            pointCount: points.length,
+            cost: points.some((p: any) => typeof p.cost === "number") ? points.reduce((sum: number, p: any) => sum + (typeof p.cost === "number" ? p.cost : 0), 0) : null,
+            volume: points.some((p: any) => typeof p.volume === "number") ? points.reduce((sum: number, p: any) => sum + (typeof p.volume === "number" ? p.volume : 0), 0) : null,
+            sample: points.slice(0, 10).map((p: any) => ({start: p.start, end: p.end, cost: p.cost, volume: p.volume, pricing_category: safeEnum(p.pricing_category), pricing_type: safeEnum(p.pricing_type), country: safeEnum(p.country)})),
+          } : undefined
+        };
       } catch {
         return { name, ok: false, error: "Request failed or timed out" };
       }
