@@ -1,0 +1,102 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Building2, MessageCircle, Users, RefreshCw, CheckCircle2, AlertCircle, ExternalLink, ShieldCheck } from "lucide-react";
+import { PageHeader } from "@/components/ui/page-header";
+
+type Account = { id: string; businessId: string | null; businessName: string | null; wabaId: string; phoneNumberId: string; phoneNumber: string; displayName: string; status: string; qualityRating: string; messagingLimit: string; webhookStatus: string; lastSyncedAt: string | null; coexistence: boolean };
+type Live = { checkedAt: string; permissions: string[] | null; waba: {ok: boolean; name?: string; verification?: string; code?: number}; business: {ok: boolean; name?: string; verification?: string; code?: number}; assets: {ok: boolean; rows: {id:string;name:string|null;connected:boolean}[]; hasMore:boolean; code?:number}; subscribed: boolean|null };
+const panel = "glass rounded-2xl p-5 shadow-[var(--shadow-card)]";
+const action = "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:text-brand-purple hover:border-brand-purple/40 disabled:opacity-50";
+function Badge({ value, good }: {value:string;good?:boolean}) {
+  return <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${good === true ? "bg-emerald-50 text-emerald-700" : good === false ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>{value}</span>;
+}
+function Health({ title, detail, state }: {title:string;detail:string;state:boolean|null}) {
+  return <div className="flex items-center justify-between gap-3 py-3 border-b border-slate-100 last:border-0"><div className="flex items-start gap-2.5">{state === true ? <CheckCircle2 className="size-4 mt-0.5 text-emerald-600 shrink-0"/> : <AlertCircle className={`size-4 mt-0.5 shrink-0 ${state === false ? "text-amber-600" : "text-slate-400"}`}/>}<div><p className="text-sm font-semibold">{title}</p><p className="text-xs text-slate-500 mt-0.5">{detail}</p></div></div><Badge value={state === true ? "Verified" : state === false ? "Action required" : "Not checked"} good={state ?? undefined}/></div>;
+}
+const stamp = (v: string|null) => v ? new Date(v).toLocaleString() : "Not available";
+export default function BusinessHubPage() {
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [selected, setSelected] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [live, setLive] = useState<Live|null>(null);
+  const [checkError, setCheckError] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true); setError(""); setLive(null); setCheckError("");
+    try {
+      const res = await fetch("/api/business-hub", {cache:"no-store"});
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Unable to load accounts.");
+      const rows: Account[] = data.accounts || [];
+      setAccounts(rows);
+      setSelected(old => rows.some(a => a.id === old) ? old : rows[0]?.id || "");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load accounts."); setAccounts([]); setSelected(""); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const account = accounts.find(a => a.id === selected);
+  const businessCount = new Set(accounts.map(a => a.businessId).filter(Boolean)).size;
+  const wabaCount = new Set(accounts.map(a => a.wabaId).filter(Boolean)).size;
+  const billingUrl = useMemo(() => {
+    const url = new URL("https://business.facebook.com/latest/billing_hub/accounts/");
+    if (account?.wabaId && /^\d+$/.test(account.wabaId)) url.searchParams.set("asset_id", account.wabaId);
+    if (account?.businessId && /^\d+$/.test(account.businessId)) url.searchParams.set("business_id", account.businessId);
+    return url.toString();
+  }, [account]);
+  async function check() {
+    if (!account || checking) return;
+    setChecking(true); setLive(null); setCheckError("");
+    try {
+      const res = await fetch("/api/business-hub", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({accountId:account.id}),cache:"no-store"});
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Unable to check account.");
+      setLive(data);
+    } catch(e) { setCheckError(e instanceof Error ? e.message : "Unable to check account."); }
+    finally { setChecking(false); }
+  }
+  const permission = (name:string) => live?.permissions ? live.permissions.includes(name) : null;
+  return <div className="space-y-4">
+    <PageHeader eyebrow="Integration" title="Business Hub" description="View your connected Meta business assets and check account health." actions={<button className={action} onClick={load} disabled={loading || checking}><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`}/>Refresh</button>}/>
+    {loading ? <section className={panel}><p className="text-sm text-slate-500">Loading connected accounts…</p></section> : error ? <section className={panel}><p role="alert" className="text-sm text-red-600">{error}</p></section> : <>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {[{label:"Business portfolios",value:businessCount,icon:Building2},{label:"WhatsApp accounts",value:wabaCount,icon:MessageCircle},{label:"Connected phone records",value:accounts.length,icon:Users}].map(m => <section key={m.label} className={panel}><div className="flex items-center justify-between"><span className="text-xs font-semibold text-slate-500">{m.label}</span><m.icon className="size-5 text-brand-purple"/></div><p className="text-2xl font-bold mt-2">{m.value}</p><p className="text-[11px] text-slate-400 mt-1">From saved connections</p></section>)}
+      </div>
+      {!account ? <section className={panel}><h2 className="font-semibold">Connect your first WhatsApp account</h2><p className="text-sm text-slate-500 mt-1 mb-4">Your business assets will appear here once connected.</p><Link className={action} href="/whatsapp">Go to WhatsApp Connection</Link></section> : <>
+        <section className={panel}>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4"><h2 className="text-sm font-bold">Business assets</h2><Link className={action} href="/whatsapp">Manage connections</Link></div>
+          <label className="block text-xs font-semibold text-slate-500 mb-1" htmlFor="hub-account">Select account</label>
+          <select id="hub-account" className="w-full sm:max-w-md h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm" value={selected} disabled={checking} onChange={e=>{setSelected(e.target.value);setLive(null);setCheckError("");}}>{accounts.map(a=><option key={a.id} value={a.id}>{a.businessName || a.displayName || "WhatsApp account"} — {a.phoneNumber || a.wabaId}</option>)}</select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
+            {[["Business portfolio",live?.business.name || account.businessName || "Unknown",account.businessId],["WhatsApp account",live?.waba.name || account.displayName || "Unknown",account.wabaId],["Phone number",account.phoneNumber,account.phoneNumberId],["Connection",account.status || "Unknown",account.coexistence ? "Coexistence" : null]].map(([label,value,sub])=><div key={label} className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{label}</p><p className="text-sm font-semibold mt-1 break-words">{value || "Unavailable"}</p>{sub && <p className="text-xs text-slate-500 mt-1 break-all">{sub}</p>}</div>)}
+          </div>
+          <div className="flex flex-wrap gap-2 mt-4"><a className={action} href={billingUrl} target="_blank" rel="noopener noreferrer">Meta Billing <ExternalLink className="size-3.5"/></a>{account.businessId && /^\d+$/.test(account.businessId) && <a className={action} href={"https://business.facebook.com/settings/?business_id="+account.businessId} target="_blank" rel="noopener noreferrer">Business settings <ExternalLink className="size-3.5"/></a>}</div>
+        </section>
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <section className={panel}>
+            <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><ShieldCheck className="size-5 text-brand-purple"/><h2 className="text-sm font-bold">Account health</h2></div><button className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#6d28d9] to-[#3b82f6] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60" onClick={check} disabled={checking || loading}><RefreshCw className={`size-3.5 ${checking?"animate-spin":""}`}/>{checking?"Checking…":"Check account"}</button></div>
+            <p className="text-xs text-slate-500 mt-2">{live ? "Checked: "+stamp(live.checkedAt) : "Run a live check to verify access with Meta."}</p>
+            {checkError && <p role="alert" className="mt-2 text-xs text-red-600">{checkError}</p>}
+            <div className="mt-2">
+              <Health title="WhatsApp account access" detail={live?.waba.ok ? "Account details retrieved from Meta." : "Verifies access to the selected WhatsApp account."} state={live ? live.waba.ok : null}/>
+              <Health title="Messaging permission" detail="whatsapp_business_messaging" state={permission("whatsapp_business_messaging")}/>
+              <Health title="WhatsApp management" detail="whatsapp_business_management" state={permission("whatsapp_business_management")}/>
+              <Health title="Business management" detail={permission("business_management")===false?"Not granted in this connection. Additional Meta authorization may be required.":"business_management"} state={permission("business_management")}/>
+              <Health title="Business portfolio access" detail={live?.business.ok ? "Portfolio details retrieved from Meta." : "Verifies access to the saved business portfolio."} state={live ? live.business.ok : null}/>
+              <Health title="Webhook subscription" detail="Checks whether this app is subscribed to the selected WABA." state={live?.subscribed ?? null}/>
+            </div>
+            <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-2 gap-3 text-xs"><div><p className="text-slate-500">Saved quality rating</p><p className="font-semibold mt-1">{account.qualityRating || "Unknown"}</p></div><div><p className="text-slate-500">Saved messaging limit</p><p className="font-semibold mt-1">{account.messagingLimit || "Unknown"}</p></div><div><p className="text-slate-500">Saved webhook status</p><p className="font-semibold mt-1">{account.webhookStatus || "Unknown"}</p></div><div><p className="text-slate-500">Last account sync</p><p className="font-semibold mt-1">{stamp(account.lastSyncedAt)}</p></div></div>
+          </section>
+          <section className={panel}>
+            <h2 className="text-sm font-bold">Discover business assets</h2>
+            <p className="text-xs text-slate-500 mt-1">WhatsApp accounts owned by the selected business portfolio and visible to the current Meta authorization.</p>
+            {!live ? <p className="text-sm text-slate-500 mt-5">Run Check account to discover available assets.</p> : !live.assets.ok ? <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Asset discovery is unavailable for this connection. Check the business permission and asset access in Meta.{live.assets.code ? " Meta error: "+live.assets.code+"." : ""}</div> : live.assets.rows.length===0 ? <p className="text-sm text-slate-500 mt-4">Meta returned no visible owned WhatsApp accounts.</p> : <div className="mt-3 divide-y divide-slate-100">{live.assets.rows.map(a=><div key={a.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="text-sm font-semibold break-words">{a.name || "WhatsApp account"}</p><p className="text-xs text-slate-500 break-all">{a.id}</p></div><Badge value={a.connected?"Connected":"Not connected"} good={a.connected || undefined}/></div>)}{live.assets.hasMore && <p className="text-xs text-slate-500 pt-3">Showing the first page of up to 50 accounts.</p>}</div>}
+            <div className="mt-5 border-t border-slate-100 pt-4"><p className="text-xs font-semibold">Business verification</p><p className="text-sm mt-1">{live?.business.verification || live?.waba.verification || "Not available"}</p><p className="text-xs text-slate-500 mt-3">Billing balances and invoice data are not included in these checks.</p></div>
+          </section>
+        </div>
+      </>}
+    </>}
+  </div>;
+}

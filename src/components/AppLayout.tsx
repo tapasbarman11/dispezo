@@ -5,11 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { ChevronUp, LogOut, CreditCard, MessageCircle, Users, FileText, Send, BarChart3, Settings } from "lucide-react";
-import { LayoutDashboard, Star } from "lucide-react";
+import { LayoutDashboard, Star, Building2 } from "lucide-react";
 import PlanHeader from "@/components/billing/PlanHeader";
 import WhatsAppIcon from "@/components/whatsapp/WhatsAppIcon";
 
-const topNav = [{ to: "/dashboard", label: "Dashboard", icon: LayoutDashboard }];
+const topNav = [{ to: "/dashboard", label: "Dashboard", icon: LayoutDashboard }, { to: "/business-hub", label: "Business Hub", icon: Building2 }];
 const whatsappNav = [
   { to: "/whatsapp", label: "WhatsApp Connection", icon: WhatsAppIcon },
   { to: "/contacts", label: "Contacts", icon: Users },

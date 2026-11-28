@@ -1,0 +1,80 @@
+import { NextResponse } from "next/server";
+import { getSessionContext } from "@/lib/auth/session-context";
+import { getConnections } from "@/lib/api/whatsapp/repository";
+import { decrypt } from "@/lib/crypto";
+
+export const dynamic = "force-dynamic";
+const headers = { "Cache-Control": "private, no-store" };
+const json = (body: object, status = 200) => NextResponse.json(body, { status, headers });
+const validId = (v: unknown) => typeof v === "string" && /^\d{1,30}$/.test(v);
+const safeString = (v: unknown) => typeof v === "string" ? v.slice(0, 200) : null;
+
+export async function GET() {
+  try {
+    const ctx = await getSessionContext();
+    if (!ctx) return json({ success: false, message: "Sign in to view Business Hub." }, 401);
+    if (ctx.role !== "OWNER") return json({ success: false, message: "Business Hub is currently available to organization owners." }, 403);
+    const accounts = await getConnections(ctx.organizationId);
+    return json({ success: true, accounts: accounts.map(a => ({
+      id: a.id, businessId: a.business_manager_id || a.business_id || null,
+      businessName: a.meta_business_name || null, wabaId: a.waba_id,
+      phoneNumberId: a.phone_number_id, phoneNumber: a.phone_number,
+      displayName: a.display_name, status: a.status, qualityRating: a.quality_rating,
+      messagingLimit: a.messaging_limit, webhookStatus: a.webhook_status,
+      lastSyncedAt: a.last_synced_at, coexistence: Boolean(a.is_coexistence || a.coexistence_enabled),
+    })) });
+  } catch {
+    return json({ success: false, message: "Unable to load Business Hub." }, 500);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const ctx = await getSessionContext();
+    if (!ctx || ctx.role !== "OWNER") return json({ success: false, message: "Organization owner access required." }, 403);
+    const body = await request.json().catch(() => null);
+    if (typeof body?.accountId !== "string" || body.accountId.length > 100) return json({ success: false, message: "Select a connected account." }, 400);
+    const accounts = await getConnections(ctx.organizationId);
+    const account = accounts.find(a => String(a.id) === body.accountId);
+    if (!account || !validId(account.waba_id)) return json({ success: false, message: "Account not found in your organization." }, 404);
+    const token = decrypt(account.access_token);
+    const businessId = account.business_manager_id || account.business_id || "";
+    async function read(path: string) {
+      try {
+        const response = await fetch("https://graph.facebook.com/v23.0/" + path, {
+          headers: { Authorization: "Bearer " + token }, cache: "no-store",
+          redirect: "error", signal: AbortSignal.timeout(8000),
+        });
+        const data = await response.json();
+        if (!response.ok || data?.error) return { ok: false as const, code: Number(data?.error?.code) || null };
+        return { ok: true as const, data };
+      } catch {
+        return { ok: false as const, code: null };
+      }
+    }
+    const [permissions, waba, business, assets, subscriptions] = await Promise.all([
+      read("me/permissions"),
+      read(account.waba_id + "?fields=id,name,business_verification_status"),
+      validId(businessId) ? read(businessId + "?fields=id,name,verification_status") : Promise.resolve(null),
+      validId(businessId) ? read(businessId + "/owned_whatsapp_business_accounts?fields=id,name&limit=50") : Promise.resolve(null),
+      read(account.waba_id + "/subscribed_apps"),
+    ]);
+    const granted = permissions.ok && Array.isArray(permissions.data?.data) ? permissions.data.data.filter((p: any) => p.status === "granted").map((p: any) => p.permission).filter((p: unknown) => typeof p === "string" && /^[a-z_]+$/.test(p)) : null;
+    const appId = process.env.NEXT_PUBLIC_META_APP_ID;
+    const subscribed = subscriptions.ok && Array.isArray(subscriptions.data?.data) && appId
+      ? subscriptions.data.data.some((row: any) => String(row?.whatsapp_business_api_data?.id || "") === appId) ? true
+        : subscriptions.data?.paging?.next ? null : false
+      : null;
+    const ownedAssets = assets?.ok && Array.isArray(assets.data?.data) ? assets.data.data.filter((a: any) => validId(a.id)).map((a: any) => ({ id: a.id, name: safeString(a.name), connected: accounts.some(c => c.waba_id === a.id && (c.business_manager_id || c.business_id) === businessId) })) : [];
+    return json({
+      success: true, checkedAt: new Date().toISOString(),
+      permissions: granted,
+      waba: waba.ok ? { ok: true, name: safeString(waba.data.name), verification: safeString(waba.data.business_verification_status) } : { ok: false, code: waba.code },
+      business: business?.ok ? { ok: true, name: safeString(business.data.name), verification: safeString(business.data.verification_status) } : { ok: false, code: business?.code ?? null },
+      assets: { ok: assets?.ok === true, rows: ownedAssets, hasMore: assets?.ok ? Boolean(assets.data?.paging?.next) : false, code: assets && !assets.ok ? assets.code : null },
+      subscribed,
+    });
+  } catch {
+    return json({ success: false, message: "Unable to check this account. Please try again." }, 500);
+  }
+}
