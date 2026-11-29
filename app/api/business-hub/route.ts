@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth/session-context";
 import { getConnections } from "@/lib/api/whatsapp/repository";
 import { decrypt } from "@/lib/crypto";
+import { businessOAuthSettings, getBusinessGrant } from "@/lib/meta/business-access";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
@@ -15,14 +16,15 @@ export async function GET() {
     if (!ctx) return json({ success: false, message: "Sign in to view Business Hub." }, 401);
     if (ctx.role !== "OWNER") return json({ success: false, message: "Business Hub is currently available to organization owners." }, 403);
     const accounts = await getConnections(ctx.organizationId);
-    return json({ success: true, accounts: accounts.map(a => ({
+    return json({ success: true, businessAuthConfigured: Boolean(businessOAuthSettings()), accounts: await Promise.all(accounts.map(async a => ({
       id: a.id, businessId: a.business_manager_id || a.business_id || null,
       businessName: a.meta_business_name || null, wabaId: a.waba_id,
       phoneNumberId: a.phone_number_id, phoneNumber: a.phone_number,
       displayName: a.display_name, status: a.status, qualityRating: a.quality_rating,
       messagingLimit: a.messaging_limit, webhookStatus: a.webhook_status,
       lastSyncedAt: a.last_synced_at, coexistence: Boolean(a.is_coexistence || a.coexistence_enabled),
-    })) });
+      businessAuthorized: Boolean(await getBusinessGrant(ctx.organizationId,a.business_manager_id || a.business_id || "",ctx.userId)),
+    }))) });
   } catch {
     return json({ success: false, message: "Unable to load Business Hub." }, 500);
   }
@@ -39,10 +41,11 @@ export async function POST(request: Request) {
     if (!account || !validId(account.waba_id)) return json({ success: false, message: "Account not found in your organization." }, 404);
     const token = decrypt(account.access_token);
     const businessId = account.business_manager_id || account.business_id || "";
-    async function read(path: string) {
+    const grant = await getBusinessGrant(ctx.organizationId,businessId,ctx.userId);
+    async function read(path: string, accessToken = token) {
       try {
         const response = await fetch("https://graph.facebook.com/v23.0/" + path, {
-          headers: { Authorization: "Bearer " + token }, cache: "no-store",
+          headers: { Authorization: "Bearer " + accessToken }, cache: "no-store",
           redirect: "error", signal: AbortSignal.timeout(8000),
         });
         const data = await response.json();
@@ -52,12 +55,15 @@ export async function POST(request: Request) {
         return { ok: false as const, code: null };
       }
     }
-    const [permissions, waba, business, assets, subscriptions] = await Promise.all([
+    const [permissions, waba, business, assets, subscriptions, businessPermissions, invoices, pricing] = await Promise.all([
       read("me/permissions"),
       read(account.waba_id + "?fields=id,name,business_verification_status"),
-      validId(businessId) ? read(businessId + "?fields=id,name,verification_status") : Promise.resolve(null),
-      validId(businessId) ? read(businessId + "/owned_whatsapp_business_accounts?fields=id,name&limit=50") : Promise.resolve(null),
+      validId(businessId) ? read(businessId + "?fields=id,name,verification_status", grant?.token || token) : Promise.resolve(null),
+      validId(businessId) ? read(businessId + "/owned_whatsapp_business_accounts?fields=id,name&limit=50", grant?.token || token) : Promise.resolve(null),
       read(account.waba_id + "/subscribed_apps"),
+      grant ? read("me/permissions",grant.token) : Promise.resolve(null),
+      grant && validId(businessId) ? read(businessId + "/business_invoices?limit=1",grant.token) : Promise.resolve(null),
+      grant ? read(account.waba_id + "/pricing_analytics?" + new URLSearchParams({start:String(Math.floor(Date.now()/1000)-7*86400),end:String(Math.floor(Date.now()/1000)),granularity:"DAILY",metric_types:JSON.stringify(["COST"])}).toString(),grant.token) : Promise.resolve(null),
     ]);
     const granted = permissions.ok && Array.isArray(permissions.data?.data) ? permissions.data.data.filter((p: any) => p.status === "granted").map((p: any) => p.permission).filter((p: unknown) => typeof p === "string" && /^[a-z_]+$/.test(p)) : null;
     const appId = process.env.NEXT_PUBLIC_META_APP_ID;
@@ -69,6 +75,9 @@ export async function POST(request: Request) {
     return json({
       success: true, checkedAt: new Date().toISOString(),
       permissions: granted,
+      businessPermission: grant ? (businessPermissions?.ok && Array.isArray(businessPermissions.data?.data) ? businessPermissions.data.data.some((p:any)=>p.permission==="business_management" && p.status==="granted") : null) : granted ? granted.includes("business_management") : null,
+      separateBusinessAccess: Boolean(grant),
+      billingChecks: grant ? { invoices: invoices?.ok ? {ok:true, count:Array.isArray(invoices.data?.data) ? invoices.data.data.length : null} : {ok:false,code:invoices?.code ?? null}, pricing: pricing?.ok ? {ok:true, hasCost:Array.isArray(pricing.data?.data) && pricing.data.data.some((r:any)=>Array.isArray(r?.data_points) && r.data_points.some((p:any)=>typeof p.cost==="number"))} : {ok:false,code:pricing?.code ?? null} } : null,
       waba: waba.ok ? { ok: true, name: safeString(waba.data.name), verification: safeString(waba.data.business_verification_status) } : { ok: false, code: waba.code },
       business: business?.ok ? { ok: true, name: safeString(business.data.name), verification: safeString(business.data.verification_status) } : { ok: false, code: business?.code ?? null },
       assets: { ok: assets?.ok === true, rows: ownedAssets, hasMore: assets?.ok ? Boolean(assets.data?.paging?.next) : false, code: assets && !assets.ok ? assets.code : null },
