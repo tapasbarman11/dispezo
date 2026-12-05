@@ -21,7 +21,7 @@ export async function getBusinessGrant(org: string, business: string, user: stri
     const cipher = createDecipheriv("aes-256-gcm",key(),Buffer.from(iv,"hex"));
     cipher.setAAD(aad(org,business,user));
     cipher.setAuthTag(Buffer.from(tag,"hex"));
-    return { token: Buffer.concat([cipher.update(Buffer.from(encrypted,"hex")),cipher.final()]).toString("utf8"), authorizedAt:row.authorized_at };
+    return { token: Buffer.concat([cipher.update(Buffer.from(encrypted,"hex")),cipher.final()]).toString("utf8"), authorizedAt:row.authorized_at, expiresAt:row.expires_at };
   } catch { return null; }
 }
 export async function saveBusinessGrant(org:string,business:string,user:string,token:string,expiresAt:Date|null) {
