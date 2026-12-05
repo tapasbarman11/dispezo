@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 
 import { authOptions } from "@/lib/auth";
+import { getSessionContext } from "@/lib/auth/session-context";
 import { encrypt } from "@/lib/crypto";
 import pool from "@/lib/db";
 import { assertCanAddWhatsAppNumber } from "@/lib/billing/access";
@@ -18,6 +19,7 @@ interface EmbeddedSignupBody {
   wabaId?: string | null;
   phoneNumberId?: string | null;
   businessId?: string | null;
+  addOnly?: boolean;
 }
 
 async function metaGet(
@@ -113,6 +115,11 @@ export async function POST(
     const body =
       (await req.json()) as EmbeddedSignupBody;
 
+    const addOnly = body.addOnly === true;
+    if (addOnly) {
+      const ctx = await getSessionContext();
+      if (!ctx || ctx.role !== "OWNER" || ctx.organizationId !== String(organizationId) || ctx.userId !== String(userId)) return NextResponse.json({success:false,error:"Organization owner access required."},{status:403});
+    }
     const code =
       body.code?.trim();
 
@@ -254,6 +261,8 @@ export async function POST(
     const phoneNumberId =
       phoneNumber.id;
 
+    const existing = await pool.query("SELECT organization_id FROM whatsapp_accounts WHERE phone_number_id=$1 LIMIT 1",[phoneNumberId]);
+    if (existing.rows.length && (addOnly || String(existing.rows[0].organization_id) !== String(organizationId))) return NextResponse.json({success:false,error:"This number already has a saved connection. Use the existing connection or select a new number."},{status:409});
     await assertCanAddWhatsAppNumber(organizationId, phoneNumberId);
 
     /*
@@ -524,6 +533,7 @@ export async function POST(
 
           updated_at =
             NOW()
+        WHERE whatsapp_accounts.organization_id = EXCLUDED.organization_id AND NOT $16::boolean
 
         RETURNING *
         `,
@@ -561,9 +571,11 @@ export async function POST(
           appId,
 
           isCoexistence,
+          addOnly,
         ]
       );
 
+    if (!result.rows.length) return NextResponse.json({success:false,error:"Existing number was not overwritten."},{status:409});
     return NextResponse.json({
       success: true,
 
