@@ -41,16 +41,6 @@ async function request<T>(
   const url =
     `${BASE_URL}${endpoint}`;
 
-  console.log("REQUEST URL");
-  console.log(url);
-
-  console.log("REQUEST BODY");
-  console.log(options.body);
-  console.log("REQUEST HEADERS");
-  console.log({
-    Authorization: `Bearer ${accessToken.substring(0, 20)}...`,
-    "Content-Type": "application/json",
-  });
   const response =
     await fetch(
       url,
@@ -78,20 +68,6 @@ async function request<T>(
     await response.json();
 
   if (!response.ok) {
-
-    console.error(
-      "Meta URL:",
-      url
-    );
-
-    console.error(
-      "Meta Response:",
-      JSON.stringify(
-        json,
-        null,
-        2
-      )
-    );
 
     throw new MetaApiError(
 

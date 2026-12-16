@@ -1,5 +1,6 @@
 "use client";
 import { PageHeader } from "@/components/ui/page-header";
+import { DeveloperApiPanel } from "@/components/settings/DeveloperApiPanel";
 
 export default function SettingsPage() {
   return (
@@ -24,6 +25,7 @@ export default function SettingsPage() {
           </div>
         ))}
       </div>
+      <DeveloperApiPanel />
     </div>
   );
 }
