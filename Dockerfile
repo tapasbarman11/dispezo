@@ -21,6 +21,8 @@ COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/package.json ./package.json
 COPY --from=builder --chown=node:node /app/package-lock.json ./package-lock.json
 COPY --from=builder --chown=node:node /app/next.config.ts ./next.config.ts
+COPY --from=builder --chown=node:node /app/database/migrations ./database/migrations
+COPY --from=builder --chown=node:node /app/scripts ./scripts
 COPY --from=dependencies --chown=node:node /app/node_modules ./node_modules
 RUN npm prune --omit=dev
 USER node

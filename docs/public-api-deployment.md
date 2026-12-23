@@ -12,13 +12,15 @@ Set each application's environment variables in Coolify's encrypted settings. Do
 
 Back up the Dispezo PostgreSQL database used by both Dispezo URLs. The repository did not previously keep a migration for the live Meta/WhatsApp tables, so this release adds a separate additive migration for only the `public_api_*` tables:
 
+After deploying the API branch to staging, open its Coolify terminal and run:
+
 ```sh
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/20261215_public_api.sql
+npm run migrate:public-api
 ```
 
-Apply the migration before deploying application code that processes public API messages or webhook statuses. It does not alter `whatsapp_accounts`, the Meta app/webhook registration, WABA configuration, or the existing `coexistence_enabled` value.
+Apply the migration in staging before creating or using public API keys and webhooks. It does not alter `whatsapp_accounts`, the Meta app/webhook registration, WABA configuration, or the existing `coexistence_enabled` value.
 
-Run this as a reviewed one-off release step against the Dispezo database after taking a backup. The application does not run schema migrations automatically at startup.
+Run this as a reviewed one-off release step against the Dispezo database after taking a backup. The command reads `DATABASE_URL` from the deployed container and wraps the additive migration in a transaction. The application does not run schema migrations automatically at startup.
 
 ## Runtime configuration
 
