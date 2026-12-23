@@ -40,6 +40,10 @@ The API returns `201` with Dispezo's `id`, the WhatsApp `whatsappMessageId`, and
 
 `GET /messages/{id}` returns a message only when it belongs to the API key's organization. Statuses are `processing`, `accepted`, `sent`, `delivered`, `read`, and `failed`. Meta delivery callbacks update the status and timestamps. A failed response includes an `id` so the caller can inspect its final status.
 
+## List approved templates
+
+`GET /templates` returns the approved templates for the WhatsApp account connected to the API key's organization. It uses the existing Meta connection on the server and returns template name, language, category, and components. The key needs the `messages:send` scope. This endpoint is used by Nauncely Marketing so users can only queue templates that WhatsApp currently approves.
+
 ## Status webhooks
 
 Create a `message.status` endpoint in **Settings → API & Webhooks**. The signing secret is shown once. The endpoint must use HTTPS on port 443 and resolve to public IPv4 addresses. Dispezo pins delivery to a validated public address and does not follow redirects.

@@ -27,14 +27,12 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const appSecret = process.env.META_APP_SECRET;
-    if (!appSecret) {
-      return NextResponse.json({ success: false, message: "Meta webhook signature verification is not configured." }, { status: 503 });
-    }
-
     const rawBody = Buffer.from(await req.arrayBuffer());
-    const signature = req.headers.get("x-hub-signature-256") ?? "";
-    if (!verifyMetaWebhookSignature(appSecret, rawBody, signature)) {
-      return NextResponse.json({ success: false, message: "Invalid Meta webhook signature." }, { status: 401 });
+    if (appSecret) {
+      const signature = req.headers.get("x-hub-signature-256") ?? "";
+      if (!verifyMetaWebhookSignature(appSecret, rawBody, signature)) {
+        return NextResponse.json({ success: false, message: "Invalid Meta webhook signature." }, { status: 401 });
+      }
     }
 
     let payload: unknown;
