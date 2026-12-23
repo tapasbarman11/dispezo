@@ -2,13 +2,15 @@
 
 ## Coolify on Hetzner
 
-Deploy Dispezo as an application from the repository root using its `Dockerfile`; expose container port `3000` through the existing HTTPS domain. Deploy the Nauncely backend as a separate application from the same repository with `/backend` as its build context; expose port `4000`. Keep staging and production databases and secrets separate.
+Deploy Dispezo as an application from the repository root using its `Dockerfile`; expose container port `3000` through the existing HTTPS domain. Deploy the Nauncely backend as a separate application from the same repository with `/backend` as its build context; expose port `4000`.
+
+The Dispezo public API uses the existing dedicated Dispezo PostgreSQL database, separate from Nauncely's database. Point the Dispezo staging URL and the eventual production API URL to this same database. Keep the Dispezo `ENCRYPTION_KEY` identical across both URLs because connected Meta access tokens are encrypted in this database. Do not run more than one webhook dispatcher unless you intend both environments to serve the same queue; row locking prevents duplicate claims, but one scheduled dispatcher is sufficient.
 
 Set each application's environment variables in Coolify's encrypted settings. Do not commit `.env` files or credentials. Configure all existing Dispezo Google, NextAuth, Meta, database, and token-encryption values along with the new values below. Configure Nauncely's existing database/CORS settings and the four integration values in its backend setup guide.
 
 ## Database release
 
-Back up the Dispezo PostgreSQL database. The repository did not previously keep a migration for the live Meta/WhatsApp tables, so this release adds a separate additive migration for only the `public_api_*` tables:
+Back up the Dispezo PostgreSQL database used by both Dispezo URLs. The repository did not previously keep a migration for the live Meta/WhatsApp tables, so this release adds a separate additive migration for only the `public_api_*` tables:
 
 ```sh
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/20261215_public_api.sql
