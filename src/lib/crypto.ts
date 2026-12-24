@@ -2,15 +2,19 @@ import crypto from "crypto";
 
 const ALGORITHM = "aes-256-cbc";
 
-const SECRET =
-  process.env.ENCRYPTION_KEY!;
-
-const KEY = crypto
-  .createHash("sha256")
-  .update(SECRET)
-  .digest();
-
 const IV_LENGTH = 16;
+
+function getKey(): Buffer {
+  const secret = process.env.ENCRYPTION_KEY;
+  if (!secret) {
+    throw new Error("ENCRYPTION_KEY must be configured to encrypt or decrypt credentials.");
+  }
+
+  return crypto
+    .createHash("sha256")
+    .update(secret)
+    .digest();
+}
 
 export function encrypt(text: string): string {
 
@@ -18,7 +22,7 @@ export function encrypt(text: string): string {
 
   const cipher = crypto.createCipheriv(
     ALGORITHM,
-    KEY,
+    getKey(),
     iv
   );
 
@@ -46,7 +50,7 @@ export function decrypt(
   const decipher =
     crypto.createDecipheriv(
       ALGORITHM,
-      KEY,
+      getKey(),
       iv
     );
 
